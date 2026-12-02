@@ -21,8 +21,8 @@
 
 | Installer Package | Best For | Direct Download |
 | :--- | :--- | :---: |
-| **Windows Setup Installer (`.exe`)** | Full installation with **3D Desktop Shortcut**, Start Menu entry, custom directory selector & Uninstaller | [**Download `NexusRescue-Setup-2.0.0-win-x64.exe`**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest/download/NexusRescue-Setup-2.0.0-win-x64.exe) |
-| **Windows Portable Edition (`.exe`)** | Zero-install forensic mode — run straight from a USB flash drive so **0 bytes** touch an affected `C:` drive | [**Download `NexusRescue-Portable-2.0.0-win-x64.exe`**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest/download/NexusRescue-Portable-2.0.0-win-x64.exe) |
+| **Windows Setup Installer (`.exe`)** | Full installation with **3D Desktop Shortcut**, Start Menu entry, custom directory selector & Uninstaller | [**Download `NexusRescue-Setup-win-x64.exe`**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest/download/NexusRescue-Setup-win-x64.exe) |
+| **Windows Portable Edition (`.exe`)** | Zero-install forensic mode — run straight from a USB flash drive so **0 bytes** touch an affected `C:` drive | [**Download `NexusRescue-Portable-win-x64.exe`**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest/download/NexusRescue-Portable-win-x64.exe) |
 | **Linux AppImage & Debian (`.deb`)** | Ubuntu, Debian, Fedora, Arch & Linux recovery workstations | [**View All Release Assets**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest) |
 
 </div>
@@ -114,7 +114,7 @@ mi-softwears/
 
 ## Windows 10 & Windows 11 Installation Guide
 
-1. Download [**`NexusRescue-Setup-2.0.0-win-x64.exe`**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest/download/NexusRescue-Setup-2.0.0-win-x64.exe) from the [**Official Releases**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest) page.
+1. Download [**`NexusRescue-Setup-win-x64.exe`**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest/download/NexusRescue-Setup-win-x64.exe) from the [**Official Releases**](https://github.com/muaaz-iqbal/mi-softwears/releases/latest) page.
 2. *(Note: Since this is a free open-source public build without a paid corporate EV certificate, if Windows SmartScreen appears, click **More info** -> **Run anyway**.)*
 3. Follow the **NexusRescue Setup Wizard**—it automatically creates your **Desktop Shortcut** and **Start Menu** icon and launches NexusRescue!
 4. **Tip for Physical Raw Sector Recovery:** To carve raw unallocated sectors directly from `C:`, `D:`, or formatted USB drives on Windows, click **"Unlock Raw Disk Admin Mode"** inside the app (or right-click the NexusRescue Desktop Shortcut -> **Run as administrator**).
