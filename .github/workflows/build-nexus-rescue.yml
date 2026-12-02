@@ -14,6 +14,9 @@ on:
 permissions:
   contents: write
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   build-windows-exe:
     name: Windows 10 & 11 x64 Installer (.exe) + Portable (.exe)
@@ -114,42 +117,107 @@ jobs:
       - build-windows-exe
       - build-linux-desktop
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Checkout mi-softwears Repository
+        uses: actions/checkout@v4
+
       - name: Download All Built Desktop Installers
         uses: actions/download-artifact@v4
         with:
           path: release-assets
 
-      - name: Verify Downloaded Release Assets
-        run: ls -lhR release-assets
+      - name: Publish Collision-Free Immutable GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      - name: Publish / Update Official GitHub Release (v2.0.0)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v2.0.0' }}
-          target_commitish: ${{ github.sha }}
-          name: "NexusRescue Pro v2.0.0 — Official Windows 10/11 (.EXE) & Linux Release"
-          make_latest: true
-          prerelease: false
-          body: |
-            ## NexusRescue Pro v2.0.0 — Flagship Forensic Data Recovery Suite
-            **100% Free Forever Public Edition • Created by Muaaz Iqbal (`MI Softwares`)**
+          # 1. Read base Major.Minor.Patch from nexus-rescue/package.json
+          BASE_VER=$(node -p "require('./nexus-rescue/package.json').version")
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${BASE_VER%%-*}"
 
-            ### Direct Downloads (Windows 10 & Windows 11 — 64-bit)
-            - **`NexusRescue-Setup-2.0.0-win-x64.exe`** — Official Windows 10 / 11 Setup Wizard Installer (Creates Desktop & Start Menu shortcuts with 3D Pro Icon + clean Uninstaller).
-            - **`NexusRescue-Portable-2.0.0-win-x64.exe`** — Zero-Install Portable Executable (Run directly from a USB stick so zero bytes are written to an affected system drive).
+          # 2. Gather all existing Git tags & GitHub Releases (Immutable-Release safe!)
+          EXISTING_TAGS=$(
+            {
+              git ls-remote --tags origin | awk '{print $2}' | sed 's#refs/tags/##; s#\^{}##'
+              gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name'
+            } | sort -u
+          )
 
-            ### Linux Desktop Downloads (x64)
-            - **`NexusRescue-2.0.0-linux-x64.AppImage`** — Universal Linux AppImage
-            - **`NexusRescue-2.0.0-linux-x64.deb`** — Ubuntu / Debian Package
+          tag_exists() {
+            local candidate="$1"
+            if echo "$EXISTING_TAGS" | grep -Fxq "$candidate"; then
+              return 0
+            fi
+            if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${candidate}" >/dev/null 2>&1; then
+              return 0
+            fi
+            return 1
+          }
 
-            ### Highlights in v2.0.0
-            - **Zero-Dependency Self-Contained Electron Bundle (`esbuild`)** — Instant startup from Desktop & Start Menu shortcuts with zero runtime module conflicts.
-            - **Native C++17 Sector Carving Engine (`nexus_engine.exe`)** — Strict Kernel Read-Only (`GENERIC_READ` / `O_RDONLY`) raw sector carving across **NTFS, FAT32, exFAT, ext4, APFS, and RAW** drives.
-            - **S.M.A.R.T. Disk Health Monitor & `.IMG` Byte-to-Byte Cloner** with SHA-256 verification.
-            - **Standalone & Inline AI Media Header Repair Studio** for corrupted `.png`, `.jpg`, `.pdf`, `.wav`, and `.mp4` files.
-            - **Pause & Resume Checkpoints** for multi-hour 1TB / 2TB deep scans.
-          files: |
-            release-assets/**/*.exe
-            release-assets/**/*.AppImage
-            release-assets/**/*.deb
+          # 3. Pick a fresh unused release tag so Immutable Releases NEVER collide on merges/reruns
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            CANDIDATE="${GITHUB_REF_NAME}"
+            if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${CANDIDATE}" >/dev/null 2>&1; then
+              RELEASE_TAG="${CANDIDATE}-build.${GITHUB_RUN_NUMBER}"
+            else
+              RELEASE_TAG="${CANDIDATE}"
+            fi
+          else
+            NEXT_PATCH="$PATCH"
+            CANDIDATE="v${MAJOR}.${MINOR}.${NEXT_PATCH}"
+            while tag_exists "$CANDIDATE"; do
+              NEXT_PATCH=$((NEXT_PATCH + 1))
+              CANDIDATE="v${MAJOR}.${MINOR}.${NEXT_PATCH}"
+            done
+            RELEASE_TAG="$CANDIDATE"
+          fi
+
+          echo "Publishing fresh Immutable GitHub Release tag: ${RELEASE_TAG} (commit ${GITHUB_SHA})"
+
+          # 4. Stage evergreen installer names so /releases/latest/download/... works across all versions
+          mkdir -p release-upload
+          cp release-assets/*/NexusRescue-Setup-*.exe release-upload/NexusRescue-Setup-win-x64.exe
+          cp release-assets/*/NexusRescue-Portable-*.exe release-upload/NexusRescue-Portable-win-x64.exe
+          cp release-assets/*/*.AppImage release-upload/NexusRescue-linux-x86_64.AppImage
+          cp release-assets/*/*.deb release-upload/NexusRescue-linux-amd64.deb
+          ls -lh release-upload/
+
+          # 5. Generate formatted release notes
+          cat <<EOF > release-notes.md
+          ## NexusRescue Pro ${RELEASE_TAG} — Flagship Forensic Data Recovery Suite
+          **100% Free Forever Public Edition • Created by Muaaz Iqbal (\`MI Softwares\`)**
+
+          ### Direct Downloads (Windows 10 & Windows 11 — 64-bit)
+          - [**\`NexusRescue-Setup-win-x64.exe\`**](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/NexusRescue-Setup-win-x64.exe) — Official Windows 10 / 11 Setup Wizard Installer (Creates Desktop & Start Menu shortcuts with 3D Titanium Icon + clean Uninstaller).
+          - [**\`NexusRescue-Portable-win-x64.exe\`**](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/NexusRescue-Portable-win-x64.exe) — Zero-Install Portable Executable (Run directly from a USB stick so zero bytes are written to an affected system drive).
+
+          ### Linux Desktop Downloads (x64)
+          - [**\`NexusRescue-linux-x86_64.AppImage\`**](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/NexusRescue-linux-x86_64.AppImage) — Universal Linux AppImage
+          - [**\`NexusRescue-linux-amd64.deb\`**](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/NexusRescue-linux-amd64.deb) — Ubuntu / Debian Package
+
+          ### Highlights
+          - **Zero-Dependency Self-Contained Electron Bundle (\`esbuild\`)** — Instant startup from Desktop & Start Menu shortcuts with zero runtime module conflicts.
+          - **Native C++17 Sector Carving Engine (\`nexus_engine.exe\`)** — Strict Kernel Read-Only (\`GENERIC_READ\` / \`O_RDONLY\`) raw sector carving across **NTFS, FAT32, exFAT, ext4, APFS, and RAW** drives.
+          - **S.M.A.R.T. Disk Health Monitor & \`.IMG\` Byte-to-Byte Cloner** with SHA-256 verification.
+          - **Standalone & Inline AI Media Header Repair Studio** for corrupted \`.png\`, \`.jpg\`, \`.pdf\`, \`.wav\`, and \`.mp4\` files.
+          - **Pause & Resume Checkpoints** for multi-hour 1TB / 2TB deep scans.
+          EOF
+
+          # Strip leading indentation from heredoc
+          sed -i 's/^          //' release-notes.md
+
+          # 6. Create Draft Release + Upload Assets first, then Publish atomically (GitHub Immutable Releases compliant!)
+          gh release create "${RELEASE_TAG}" \
+            release-upload/NexusRescue-Setup-win-x64.exe \
+            release-upload/NexusRescue-Portable-win-x64.exe \
+            release-upload/NexusRescue-linux-x86_64.AppImage \
+            release-upload/NexusRescue-linux-amd64.deb \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "NexusRescue Pro ${RELEASE_TAG} — Official Windows 10/11 (.EXE) & Linux Release" \
+            --notes-file release-notes.md
+
+          gh release edit "${RELEASE_TAG}" --draft=false --latest
+          echo "Successfully published Immutable Release ${RELEASE_TAG}!"
