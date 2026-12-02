@@ -5,8 +5,10 @@
   "description": "NexusRescue — Industry-Leading Cross-Platform Data Recovery, Raw File Carving, S.M.A.R.T. Health & Disk Cloning Suite by Muaaz Iqbal (MI Softwares)",
   "author": {
     "name": "Muaaz Iqbal",
+    "email": "muaaz@misoftwares.org",
     "url": "https://github.com/muaaz-iqbal/mi-softwears"
   },
+  "homepage": "https://github.com/muaaz-iqbal/mi-softwears",
   "license": "MIT",
   "main": "dist-electron/electron/main.js",
   "scripts": {

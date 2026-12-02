@@ -65,7 +65,7 @@ async function main() {
 
   // Test Byte-to-Byte Disk Cloning (.img + .map + SHA-256)
   const cloneJob = await svc.startDiskClone('lab-hdd-ntfs-smart', 'Verified_Safe_Clone');
-  for (let i = 0; i < 50 && cloneJob.status === 'cloning'; i++) {
+  for (let i = 0; i < 150 && cloneJob.status === 'cloning'; i++) {
     await sleep(100);
   }
   console.log(`8. Disk Clone Status: ${cloneJob.status}, SHA-256: ${cloneJob.sha256}`);

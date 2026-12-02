@@ -43,7 +43,6 @@ nsis:
   shortcutName: NexusRescue
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
-  installerHeaderIcon: build/icon.ico
   artifactName: NexusRescue-Setup-${version}-win-${arch}.${ext}
 
 portable:
@@ -51,6 +50,8 @@ portable:
 
 linux:
   icon: build/icon.png
+  maintainer: Muaaz Iqbal <muaaz@misoftwares.org>
+  vendor: MI Softwares
   category: Utility
   synopsis: High-Performance Data Recovery, Raw File Carving & Disk Cloning Suite
   target:

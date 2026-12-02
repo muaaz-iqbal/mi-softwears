@@ -1174,7 +1174,13 @@ export class RecoveryService extends EventEmitter {
           'SAFETY BLOCK: Cannot recover files onto the same source drive being scanned! Choose another drive or folder to prevent overwriting deleted sectors.'
         );
       }
-      if (process.platform === 'win32' && /^[a-z]:/i.test(session.sourcePath) && /^[a-z]:/i.test(targetRoot)) {
+      const isDiskImageSource = /\.(img|dd|iso|raw|bin|vhd)$/i.test(session.sourcePath);
+      if (
+        !isDiskImageSource &&
+        process.platform === 'win32' &&
+        /^[a-z]:/i.test(session.sourcePath) &&
+        /^[a-z]:/i.test(targetRoot)
+      ) {
         if (session.sourcePath[0].toLowerCase() === targetRoot[0].toLowerCase()) {
           throw new Error(
             `SAFETY BLOCK: Destination (${targetRoot[0].toUpperCase()}:) is on the same drive being scanned. Please choose a different drive or USB.`
