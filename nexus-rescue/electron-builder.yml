@@ -1,0 +1,70 @@
+appId: com.muaaziqbal.misoftwares.nexusrescue
+productName: NexusRescue
+copyright: Copyright © 2026 Muaaz Iqbal (MI Softwares) — Free Public Edition
+asar: true
+compression: normal
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.ico
+  - build/icon.png
+  - package.json
+
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter:
+      - "**/*"
+
+win:
+  icon: build/icon.ico
+  requestedExecutionLevel: highestAvailable
+  signAndEditExecutable: true
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: NexusRescue
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  artifactName: NexusRescue-Setup-${version}-win-${arch}.${ext}
+
+portable:
+  artifactName: NexusRescue-Portable-${version}-win-${arch}.${ext}
+
+linux:
+  icon: build/icon.png
+  maintainer: Muaaz Iqbal <muaaz@misoftwares.org>
+  vendor: MI Softwares
+  category: Utility
+  synopsis: High-Performance Data Recovery, Raw File Carving & Disk Cloning Suite
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  artifactName: NexusRescue-${version}-linux-${arch}.${ext}
+
+mac:
+  icon: build/icon.png
+  category: public.app-category.utilities
+  target:
+    - dmg
