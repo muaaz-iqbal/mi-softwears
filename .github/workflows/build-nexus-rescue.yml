@@ -1,4 +1,4 @@
-name: Build NexusRescue Desktop (.EXE Windows 10/11 & Linux)
+name: Build & Release NexusRescue Pro (.EXE Windows 10/11 & Linux)
 
 on:
   push:
@@ -43,8 +43,8 @@ jobs:
       - name: Compile Native C++17 Forensic Engine (nexus_engine.exe)
         run: npm run build:engine
 
-      - name: Run Automated Forensic Carving, Header Repair & Disk Clone Tests
-        run: npm run test:engine
+      - name: Run Forensic Carving, Header Repair, Clone & Zero-Dep Bundle Audit
+        run: npm run build:electron && npm run test:engine
 
       - name: Build & Package Windows 10/11 Setup (.exe) & Portable (.exe)
         run: npm run dist:win
@@ -58,7 +58,8 @@ jobs:
         with:
           name: NexusRescue-Windows-10-11-x64-EXE
           path: |
-            nexus-rescue/release/*.exe
+            nexus-rescue/release/NexusRescue-Setup-*.exe
+            nexus-rescue/release/NexusRescue-Portable-*.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -90,8 +91,8 @@ jobs:
       - name: Compile Native C++17 Forensic Engine
         run: npm run build:engine
 
-      - name: Run Automated Forensic Engine Tests
-        run: npm run test:engine
+      - name: Run Forensic Engine & Bundle Audit Tests
+        run: npm run build:electron && npm run test:engine
 
       - name: Build & Package Linux AppImage & Debian Package
         run: npm run dist:linux
@@ -107,22 +108,47 @@ jobs:
           retention-days: 30
 
   publish-github-release:
-    name: Publish Official GitHub Release (on v* tag)
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish Official GitHub Release (Windows .EXE & Linux)
+    if: github.event_name != 'pull_request'
     needs:
       - build-windows-exe
       - build-linux-desktop
     runs-on: ubuntu-latest
     steps:
-      - name: Download All Built Artifacts
+      - name: Download All Built Desktop Installers
         uses: actions/download-artifact@v4
         with:
           path: release-assets
 
-      - name: Create GitHub Release with .EXE & Linux Packages
+      - name: Verify Downloaded Release Assets
+        run: ls -lhR release-assets
+
+      - name: Publish / Update Official GitHub Release (v2.0.0)
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v2.0.0' }}
+          target_commitish: ${{ github.sha }}
+          name: "NexusRescue Pro v2.0.0 — Official Windows 10/11 (.EXE) & Linux Release"
+          make_latest: true
+          prerelease: false
+          body: |
+            ## NexusRescue Pro v2.0.0 — Flagship Forensic Data Recovery Suite
+            **100% Free Forever Public Edition • Created by Muaaz Iqbal (`MI Softwares`)**
+
+            ### Direct Downloads (Windows 10 & Windows 11 — 64-bit)
+            - **`NexusRescue-Setup-2.0.0-win-x64.exe`** — Official Windows 10 / 11 Setup Wizard Installer (Creates Desktop & Start Menu shortcuts with 3D Pro Icon + clean Uninstaller).
+            - **`NexusRescue-Portable-2.0.0-win-x64.exe`** — Zero-Install Portable Executable (Run directly from a USB stick so zero bytes are written to an affected system drive).
+
+            ### Linux Desktop Downloads (x64)
+            - **`NexusRescue-2.0.0-linux-x64.AppImage`** — Universal Linux AppImage
+            - **`NexusRescue-2.0.0-linux-x64.deb`** — Ubuntu / Debian Package
+
+            ### Highlights in v2.0.0
+            - **Zero-Dependency Self-Contained Electron Bundle (`esbuild`)** — Instant startup from Desktop & Start Menu shortcuts with zero runtime module conflicts.
+            - **Native C++17 Sector Carving Engine (`nexus_engine.exe`)** — Strict Kernel Read-Only (`GENERIC_READ` / `O_RDONLY`) raw sector carving across **NTFS, FAT32, exFAT, ext4, APFS, and RAW** drives.
+            - **S.M.A.R.T. Disk Health Monitor & `.IMG` Byte-to-Byte Cloner** with SHA-256 verification.
+            - **Standalone & Inline AI Media Header Repair Studio** for corrupted `.png`, `.jpg`, `.pdf`, `.wav`, and `.mp4` files.
+            - **Pause & Resume Checkpoints** for multi-hour 1TB / 2TB deep scans.
           files: |
             release-assets/**/*.exe
             release-assets/**/*.AppImage

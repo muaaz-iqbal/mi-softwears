@@ -152,12 +152,34 @@ public:
     int64_t pread_at(uint64_t offset, uint8_t* buf, size_t count) {
 #ifdef _WIN32
         if (handle_ == INVALID_HANDLE_VALUE) return -1;
+        if (count == 0) return 0;
+        const uint64_t ALIGN = 4096ULL;
+        if ((offset % ALIGN == 0) && (count % ALIGN == 0)) {
+            LARGE_INTEGER pos{};
+            pos.QuadPart = static_cast<LONGLONG>(offset);
+            if (!SetFilePointerEx(handle_, pos, nullptr, FILE_BEGIN)) return -1;
+            DWORD readBytes = 0;
+            if (!ReadFile(handle_, buf, static_cast<DWORD>(count), &readBytes, nullptr)) return -1;
+            return static_cast<int64_t>(readBytes);
+        }
+        // Sector-aligned bounce buffer so raw \\.\D: and \\.\PhysicalDriveN handles never fail on unaligned offsets
+        uint64_t alignedStart = (offset / ALIGN) * ALIGN;
+        uint64_t endPos = offset + count;
+        uint64_t alignedEnd = ((endPos + ALIGN - 1) / ALIGN) * ALIGN;
+        size_t alignedLen = static_cast<size_t>(alignedEnd - alignedStart);
+        std::vector<uint8_t> bounce(alignedLen, 0);
         LARGE_INTEGER pos{};
-        pos.QuadPart = static_cast<LONGLONG>(offset);
+        pos.QuadPart = static_cast<LONGLONG>(alignedStart);
         if (!SetFilePointerEx(handle_, pos, nullptr, FILE_BEGIN)) return -1;
-        DWORD readBytes = 0;
-        if (!ReadFile(handle_, buf, static_cast<DWORD>(count), &readBytes, nullptr)) return -1;
-        return static_cast<int64_t>(readBytes);
+        DWORD got = 0;
+        if (!ReadFile(handle_, bounce.data(), static_cast<DWORD>(alignedLen), &got, nullptr) || got == 0) {
+            return -1;
+        }
+        size_t headSkip = static_cast<size_t>(offset - alignedStart);
+        if (got <= headSkip) return 0;
+        size_t avail = std::min<size_t>(count, static_cast<size_t>(got) - headSkip);
+        std::memcpy(buf, bounce.data() + headSkip, avail);
+        return static_cast<int64_t>(avail);
 #else
         if (fd_ < 0) return -1;
         return static_cast<int64_t>(::pread(fd_, buf, count, static_cast<off_t>(offset)));
@@ -866,6 +888,32 @@ void cmd_clone(const std::string& srcPath, const std::string& dstPath, uint64_t 
               << ",\"fingerprint64\":\"" << hexHash.str() << "\"}\n" << std::flush;
 }
 
+void cmd_slice(const std::string& srcPath, uint64_t offset, uint64_t length, const std::string& outPath) {
+    ReadOnlyDevice src;
+    if (!src.open_readonly(srcPath)) {
+        std::cout << "{\"ok\":false,\"error\":\"Failed to open source in read-only mode\"}\n";
+        return;
+    }
+    FILE* out = std::fopen(outPath.c_str(), "wb");
+    if (!out) {
+        std::cout << "{\"ok\":false,\"error\":\"Failed to open output slice file\"}\n";
+        return;
+    }
+    const size_t CHUNK = 262144;
+    std::vector<uint8_t> buf(CHUNK, 0);
+    uint64_t written = 0;
+    while (written < length) {
+        size_t ask = static_cast<size_t>(std::min<uint64_t>(CHUNK, length - written));
+        int64_t got = src.pread_at(offset + written, buf.data(), ask);
+        if (got <= 0) break;
+        std::fwrite(buf.data(), 1, static_cast<size_t>(got), out);
+        written += static_cast<uint64_t>(got);
+    }
+    std::fflush(out);
+    std::fclose(out);
+    std::cout << "{\"ok\":true,\"bytesWritten\":" << written << "}\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -896,6 +944,12 @@ int main(int argc, char** argv) {
     if (cmd == "clone" && argc >= 4) {
         uint64_t startOff = (argc >= 5) ? std::strtoull(argv[4], nullptr, 10) : 0ULL;
         cmd_clone(argv[2], argv[3], startOff);
+        return 0;
+    }
+    if (cmd == "slice" && argc >= 6) {
+        uint64_t off = std::strtoull(argv[3], nullptr, 10);
+        uint64_t len = std::strtoull(argv[4], nullptr, 10);
+        cmd_slice(argv[2], off, len, argv[5]);
         return 0;
     }
     std::cerr << "Unknown command\n";

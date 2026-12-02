@@ -221,6 +221,18 @@ export class RecoveryService extends EventEmitter {
     return this.settings;
   }
 
+  public isElevatedAdmin(): boolean {
+    if (process.platform === 'win32') {
+      try {
+        execFileSync('net', ['session'], { stdio: 'ignore', timeout: 2000 });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return typeof process.getuid === 'function' ? process.getuid() === 0 : true;
+  }
+
   public getEngineInfo() {
     const bin = resolveNativeEngineBinary();
     let nativeDetails: Record<string, unknown> | null = null;
@@ -236,10 +248,11 @@ export class RecoveryService extends EventEmitter {
       nativeAvailable: Boolean(nativeDetails),
       binaryPath: bin,
       engineName: nativeDetails ? 'NexusRescue C++17 Native Core' : 'NexusRescue Node Buffer Core',
-      version: '1.0.0',
+      version: '2.0.0',
       platform: process.platform,
       arch: process.arch,
       hostname: os.hostname(),
+      isElevatedAdmin: this.isElevatedAdmin(),
       readOnlyKernelLock: true,
       supportedFileSystems: ['NTFS', 'FAT32', 'exFAT', 'ext4', 'APFS', 'RAW'],
       details: nativeDetails,
@@ -352,19 +365,69 @@ export class RecoveryService extends EventEmitter {
   }
 
   public listDrives(): DriveInfo[] {
-    const drives: DriveInfo[] = [];
+    const hostDrives: DriveInfo[] = [];
+    const labDrives: DriveInfo[] = [];
 
-    // 1. Primary Forensic Lab Formatted USB Drive (Real 8MB FAT32 + Carved Media + Header-Corrupted Files)
+    // Native Host Physical / Logical Drives via C++17 Engine (Shown FIRST on Windows Desktop!)
+    const bin = resolveNativeEngineBinary();
+    if (bin) {
+      try {
+        const out = execFileSync(bin, ['drives'], { encoding: 'utf8', timeout: 4000 }).trim();
+        for (const line of out.split('\n')) {
+          if (!line.trim()) continue;
+          const d = JSON.parse(line);
+          const fsNorm = (['NTFS', 'FAT32', 'exFAT', 'ext4', 'APFS'].includes(d.fsType) ? d.fsType : 'RAW') as FileSystemType;
+          hostDrives.push({
+            id: d.id,
+            name: d.name,
+            model:
+              d.kind === 'usb'
+                ? 'External Removable USB / Flash Media'
+                : process.platform === 'win32'
+                  ? 'NVMe / SATA System Storage Volume'
+                  : 'Host Filesystem Volume',
+            serial: `VOL-${String(d.id).toUpperCase()}`,
+            kind: d.kind === 'usb' ? 'usb' : 'internal',
+            fsType: fsNorm,
+            mountPath: d.mountPath,
+            sourcePath: d.rawDevicePath || d.mountPath,
+            sizeBytes: Number(d.sizeBytes) || 0,
+            freeBytes: Number(d.freeBytes) || 0,
+            readOnlyLocked: true,
+            smart: defaultHealthySmart(d.kind === 'usb' ? 33 : 37, d.kind === 'usb' ? 420 : 4120),
+          });
+        }
+      } catch {
+        // ignore native enumeration errors
+      }
+    }
+
+    const trashDrive: DriveInfo = {
+      id: 'system-recycle-bin',
+      name: process.platform === 'win32' ? 'Windows Recycle Bin ($Recycle.Bin)' : 'System Trash & Recycle Bin',
+      model: 'OS Deleted Items Metadata Store ($I / .trashinfo)',
+      serial: 'SYS-TRASH-V2',
+      kind: 'trash',
+      fsType: process.platform === 'win32' ? 'NTFS' : 'ext4',
+      mountPath: process.platform === 'win32' ? 'All Drives $Recycle.Bin' : '~/.local/share/Trash',
+      sourcePath: this.labPaths.recycleBinLabDir,
+      sizeBytes: 512 * 1024 * 1024,
+      freeBytes: 480 * 1024 * 1024,
+      readOnlyLocked: true,
+      smart: defaultHealthySmart(32, 1200),
+    };
+
+    // Forensic Sandbox Lab Drives (Real binary FAT32 & NTFS images for instant verification)
     if (fs.existsSync(this.labPaths.usbFat32ImagePath)) {
       const usbStat = fs.statSync(this.labPaths.usbFat32ImagePath);
-      drives.push({
+      labDrives.push({
         id: 'lab-usb-fat32',
-        name: 'SanDisk Ultra USB 3.2 (Formatted / Deleted)',
-        model: 'SanDisk Ultra Flair USB 3.2 Gen 1',
+        name: 'SanDisk Ultra USB 3.2 (Demo Lab • FAT32)',
+        model: 'Forensic Sandbox Raw USB Image',
         serial: 'SDCZ73-032G-PK91',
         kind: 'usb',
         fsType: 'FAT32',
-        mountPath: process.platform === 'win32' ? 'E:\\ (RAW/Formatted)' : '/media/usb-sandisk',
+        mountPath: 'Sandbox Lab (Formatted USB)',
         sourcePath: this.labPaths.usbFat32ImagePath,
         sizeBytes: usbStat.size,
         freeBytes: usbStat.size - 81920,
@@ -374,17 +437,16 @@ export class RecoveryService extends EventEmitter {
       });
     }
 
-    // 2. Degraded S.M.A.R.T. External HDD (NTFS + Critical Bad Sectors Warning -> Tests Safe Cloning!)
     if (fs.existsSync(this.labPaths.hddNtfsFailingImagePath)) {
       const hddStat = fs.statSync(this.labPaths.hddNtfsFailingImagePath);
-      drives.push({
+      labDrives.push({
         id: 'lab-hdd-ntfs-smart',
-        name: 'WD Elements Portable HDD (Dying Drive Alert)',
-        model: 'WDC WD10SDRW-11A0XS0',
+        name: 'WD Elements HDD (Demo Lab • Dying SMART)',
+        model: 'WDC WD10SDRW Degraded Platter Simulation',
         serial: 'WX42A81H9902',
         kind: 'usb',
         fsType: 'NTFS',
-        mountPath: process.platform === 'win32' ? 'F:\\ (Unstable)' : '/media/wd-elements',
+        mountPath: 'Sandbox Lab (Critical S.M.A.R.T.)',
         sourcePath: this.labPaths.hddNtfsFailingImagePath,
         sizeBytes: hddStat.size,
         freeBytes: Math.floor(hddStat.size * 0.45),
@@ -394,59 +456,18 @@ export class RecoveryService extends EventEmitter {
       });
     }
 
-    // 3. System Recycle Bin / Trash Quick-Recovery Source
-    drives.push({
-      id: 'system-recycle-bin',
-      name: process.platform === 'win32' ? 'Windows Recycle Bin ($Recycle.Bin)' : 'System Trash & Recycle Bin',
-      model: 'OS Deleted Items Metadata Store ($I / .trashinfo)',
-      serial: 'SYS-TRASH-V2',
-      kind: 'trash',
-      fsType: process.platform === 'win32' ? 'NTFS' : 'ext4',
-      mountPath: process.platform === 'win32' ? 'C:\\$Recycle.Bin' : '~/.local/share/Trash',
-      sourcePath: this.labPaths.recycleBinLabDir,
-      sizeBytes: 512 * 1024 * 1024,
-      freeBytes: 480 * 1024 * 1024,
-      readOnlyLocked: true,
-      smart: defaultHealthySmart(32, 1200),
-    });
-
-    // 4. Native Host Physical / Logical Drives via C++17 Engine
-    const bin = resolveNativeEngineBinary();
-    if (bin) {
-      try {
-        const out = execFileSync(bin, ['drives'], { encoding: 'utf8', timeout: 4000 }).trim();
-        for (const line of out.split('\n')) {
-          if (!line.trim()) continue;
-          const d = JSON.parse(line);
-          const fsNorm = (['NTFS', 'FAT32', 'exFAT', 'ext4', 'APFS'].includes(d.fsType) ? d.fsType : 'RAW') as FileSystemType;
-          drives.push({
-            id: d.id,
-            name: d.name,
-            model: process.platform === 'win32' ? 'NVMe / SATA System Storage' : 'Host Filesystem Volume',
-            serial: `HOST-${String(d.id).toUpperCase()}`,
-            kind: d.kind === 'usb' ? 'usb' : 'internal',
-            fsType: fsNorm,
-            mountPath: d.mountPath,
-            sourcePath: d.rawDevicePath || d.mountPath,
-            sizeBytes: Number(d.sizeBytes) || 0,
-            freeBytes: Number(d.freeBytes) || 0,
-            readOnlyLocked: true,
-            smart: defaultHealthySmart(37, 4120),
-          });
-        }
-      } catch {
-        // ignore native enumeration errors
-      }
-    }
-
-    // 5. User-attached & Cloned .img Drives
+    const customAttached: DriveInfo[] = [];
     for (const imgDrive of this.customImages.values()) {
       if (fs.existsSync(imgDrive.sourcePath)) {
-        drives.push(imgDrive);
+        customAttached.push(imgDrive);
       }
     }
 
-    return drives;
+    // On Windows Desktop, list real connected System/USB drives & Recycle Bin FIRST!
+    if (process.platform === 'win32' && hostDrives.length > 0) {
+      return [...hostDrives, trashDrive, ...customAttached, ...labDrives];
+    }
+    return [...labDrives, trashDrive, ...hostDrives, ...customAttached];
   }
 
   public listSessions(): ScanSession[] {
@@ -747,8 +768,17 @@ export class RecoveryService extends EventEmitter {
       }
     }
 
-    if (!bin || !fs.existsSync(session.sourcePath) || fs.statSync(session.sourcePath).isDirectory()) {
+    const isRawWinDevice = session.sourcePath.startsWith('\\\\.\\');
+    const isRegularTarget =
+      isRawWinDevice ||
+      (fs.existsSync(session.sourcePath) && !fs.statSync(session.sourcePath).isDirectory());
+
+    if (!bin || !isRegularTarget) {
       // Directory / fallback quick scan
+      const rbItems = this.scanTrashSources();
+      for (const item of rbItems) {
+        if (!session.files.some((f) => f.id === item.id)) session.files.push(item);
+      }
       session.status = 'completed';
       session.scannedBytes = session.totalBytes;
       for (const b of session.sectorBlocks) {
@@ -863,7 +893,17 @@ export class RecoveryService extends EventEmitter {
         if (!line.trim()) continue;
         try {
           const ev = JSON.parse(line);
-          if (ev.event === 'meta' && ev.totalBytes > 0) {
+          if (ev.event === 'error') {
+            // Raw device requires Administrator privileges on Windows -> still surface Recycle Bin items + clear elevation prompt
+            const rbItems = this.scanTrashSources();
+            for (const item of rbItems) {
+              if (!session.files.some((f) => f.id === item.id)) session.files.push(item);
+            }
+            session.errorMessage =
+              process.platform === 'win32' && session.sourcePath.startsWith('\\\\.\\')
+                ? 'ADMIN_RAW_ACCESS_REQUIRED: Relaunch NexusRescue as Administrator to unlock raw unallocated sector carving on physical Windows volumes. Recycle Bin items were recovered below.'
+                : String(ev.message || 'Unable to read raw sectors');
+          } else if (ev.event === 'meta' && ev.totalBytes > 0) {
             session.totalBytes = Number(ev.totalBytes);
           } else if (ev.event === 'bad_sector') {
             session.badSectors += 1;
@@ -954,7 +994,7 @@ export class RecoveryService extends EventEmitter {
     };
   }
 
-  // Strict Read-Only Extraction of Single File Buffer
+  // Strict Read-Only Extraction of Single File Buffer (Supports both disk images & raw \\.\ Win32 volumes)
   public extractFileBuffer(sessionId: string, fileId: string): { file: RecoveredFileItem; buffer: Buffer } {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error('Session not found');
@@ -966,6 +1006,21 @@ export class RecoveryService extends EventEmitter {
     }
 
     const maxRead = Math.min(file.size, 64 * 1024 * 1024); // Cap inline buffer at 64 MB
+    if (session.sourcePath.startsWith('\\\\.\\')) {
+      const bin = resolveNativeEngineBinary();
+      if (bin) {
+        const tmpSlice = path.join(this.repairedDir, `slice_${session.id}_${file.id}.bin`);
+        execFileSync(bin, ['slice', session.sourcePath, String(file.offset), String(maxRead), tmpSlice], {
+          timeout: 15000,
+        });
+        if (fs.existsSync(tmpSlice)) {
+          const data = fs.readFileSync(tmpSlice);
+          fs.unlinkSync(tmpSlice);
+          return { file, buffer: data };
+        }
+      }
+    }
+
     const buf = Buffer.alloc(maxRead);
     const fd = fs.openSync(session.sourcePath, 'r'); // Strict O_RDONLY!
     try {
@@ -1022,13 +1077,8 @@ export class RecoveryService extends EventEmitter {
     const file = session.files.find((f) => f.id === fileId);
     if (!file) throw new Error('File not found');
 
-    // Read untouched bytes from source drive
-    const fd = fs.openSync(session.sourcePath, 'r');
-    const rawBuf = Buffer.alloc(Math.min(file.size, 64 * 1024 * 1024));
-    const got = fs.readSync(fd, rawBuf, 0, rawBuf.length, file.offset);
-    fs.closeSync(fd);
-
-    const outcome = repairMediaBuffer(rawBuf.subarray(0, got), file.ext);
+    const { buffer: rawBuf } = this.extractFileBuffer(sessionId, fileId);
+    const outcome = repairMediaBuffer(rawBuf, file.ext);
     const outFile = path.join(this.repairedDir, `${session.id}_${file.id}_repaired.${file.ext}`);
     fs.writeFileSync(outFile, outcome.buffer);
 
@@ -1049,6 +1099,31 @@ export class RecoveryService extends EventEmitter {
       beforeHeaderHex: outcome.beforeHeaderHex,
       afterHeaderHex: outcome.afterHeaderHex,
     };
+  }
+
+  public repairStandaloneBuffer(originalName: string, rawBuffer: Buffer) {
+    const ext = path.extname(originalName).replace(/^\./, '').toLowerCase() || 'png';
+    const outcome = repairMediaBuffer(rawBuffer, ext);
+    const token = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const safeName = originalName.replace(/[^a-zA-Z0-9._-]+/g, '_');
+    const outPath = path.join(this.repairedDir, `standalone_${token}_${safeName}`);
+    fs.writeFileSync(outPath, outcome.buffer);
+    return {
+      id: token,
+      fileName: `Repaired_${safeName}`,
+      ext,
+      mime: mapExtToCategory(ext).mime,
+      size: outcome.buffer.length,
+      savedPath: outPath,
+      actions: outcome.actions,
+      beforeHeaderHex: outcome.beforeHeaderHex,
+      afterHeaderHex: outcome.afterHeaderHex,
+    };
+  }
+
+  public getStandaloneRepairedPath(token: string): string | null {
+    const match = fs.readdirSync(this.repairedDir).find((f) => f.startsWith(`standalone_${token}_`));
+    return match ? path.join(this.repairedDir, match) : null;
   }
 
   // Byte-to-Byte Safe Read-Only Disk Image Cloner (.img + .map + SHA-256)
@@ -1082,7 +1157,10 @@ export class RecoveryService extends EventEmitter {
     this.cloneJobs.set(jobId, job);
 
     const bin = resolveNativeEngineBinary();
-    if (bin && fs.existsSync(drive.sourcePath) && !fs.statSync(drive.sourcePath).isDirectory()) {
+    const canCloneSource =
+      drive.sourcePath.startsWith('\\\\.\\') ||
+      (fs.existsSync(drive.sourcePath) && !fs.statSync(drive.sourcePath).isDirectory());
+    if (bin && canCloneSource) {
       const proc = spawn(bin, ['clone', drive.sourcePath, destPath, '0']);
       let buf = '';
       proc.stdout.on('data', (chunk: Buffer) => {
@@ -1103,6 +1181,8 @@ export class RecoveryService extends EventEmitter {
               job.clonedBytes = Number(ev.clonedBytes);
               job.badSectors = Number(ev.badSectors) || 0;
               job.fingerprint64 = String(ev.fingerprint64 || '');
+            } else if (ev.event === 'error') {
+              job.errorMessage = String(ev.message || 'Clone read error');
             }
           } catch {
             // ignore
@@ -1111,30 +1191,33 @@ export class RecoveryService extends EventEmitter {
       });
 
       proc.on('close', () => {
-        if (fs.existsSync(destPath)) {
+        if (fs.existsSync(destPath) && fs.statSync(destPath).size > 0) {
           const hash = crypto.createHash('sha256');
-          hash.update(fs.readFileSync(destPath));
-          job.sha256 = hash.digest('hex');
-          job.status = 'completed';
-          job.completedAt = new Date().toISOString();
+          const rs = fs.createReadStream(destPath);
+          rs.on('data', (c) => hash.update(c));
+          rs.on('end', () => {
+            job.sha256 = hash.digest('hex');
+            job.status = 'completed';
+            job.completedAt = new Date().toISOString();
 
-          const mapReport = [
-            `# NexusRescue Forensic Disk Clone Mapfile (ddrescue-compatible summary)`,
-            `# Source: ${drive.sourcePath} (STRICT READ-ONLY LOCK)`,
-            `# Destination: ${destPath}`,
-            `# Total Bytes: ${job.clonedBytes}`,
-            `# Bad Sectors Zero-Filled: ${job.badSectors}`,
-            `# SHA-256: ${job.sha256}`,
-            `0x00000000  0x${job.clonedBytes.toString(16).padStart(8, '0')}  +`,
-          ].join('\n');
-          fs.writeFileSync(mapPath, mapReport);
+            const mapReport = [
+              `# NexusRescue Forensic Disk Clone Mapfile (ddrescue-compatible summary)`,
+              `# Source: ${drive.sourcePath} (STRICT READ-ONLY LOCK)`,
+              `# Destination: ${destPath}`,
+              `# Total Bytes: ${job.clonedBytes}`,
+              `# Bad Sectors Zero-Filled: ${job.badSectors}`,
+              `# SHA-256: ${job.sha256}`,
+              `0x00000000  0x${job.clonedBytes.toString(16).padStart(8, '0')}  +`,
+            ].join('\n');
+            fs.writeFileSync(mapPath, mapReport);
 
-          // Automatically mount/register cloned image in Drives sidebar!
-          this.registerDiskImageInternal(destPath, `Safe Clone: ${drive.name}`);
-          this.emit('clone_update', job);
+            this.registerDiskImageInternal(destPath, `Safe Clone: ${drive.name}`);
+            this.emit('clone_update', job);
+          });
         } else {
           job.status = 'error';
-          job.errorMessage = 'Destination clone image could not be finalized.';
+          job.errorMessage =
+            job.errorMessage || 'Destination clone image could not be finalized (Admin access required for raw physical drives).';
           this.emit('clone_update', job);
         }
       });

@@ -3,6 +3,7 @@ productName: NexusRescue
 copyright: Copyright © 2026 Muaaz Iqbal (MI Softwares) — Free Public Edition
 asar: true
 compression: normal
+npmRebuild: false
 
 directories:
   output: release
@@ -20,10 +21,14 @@ extraResources:
     to: bin
     filter:
       - "**/*"
+  - from: build/icon.ico
+    to: bin/icon.ico
+  - from: build/icon.png
+    to: bin/icon.png
 
 win:
   icon: build/icon.ico
-  requestedExecutionLevel: highestAvailable
+  requestedExecutionLevel: asInvoker
   signAndEditExecutable: true
   target:
     - target: nsis
@@ -40,9 +45,12 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: always
   createStartMenuShortcut: true
+  runAfterFinish: true
   shortcutName: NexusRescue
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
+  installerSidebar: build/installerSidebar.bmp
+  installerHeader: build/installerHeader.bmp
   artifactName: NexusRescue-Setup-${version}-win-${arch}.${ext}
 
 portable:

@@ -7,6 +7,7 @@ import {
   RecoveredFileItem,
   ScanMode,
   ScanSession,
+  StandaloneRepairResult,
 } from '../types/recovery';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -40,16 +41,33 @@ export const nexusApi = {
       body: JSON.stringify({ filePath, name }),
     }),
   uploadDiskImage: async (file: File): Promise<DriveInfo> => {
-    const form = new FormData();
-    form.append('image', file);
-    const res = await fetch('/api/drives/upload-image', {
-      method: 'POST',
-      body: form,
-    });
+    const res = await fetch(
+      `/api/drives/upload-raw?filename=${encodeURIComponent(file.name)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      }
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error || 'Failed to attach disk image');
     return data as DriveInfo;
   },
+  repairStandaloneFile: async (file: File): Promise<StandaloneRepairResult> => {
+    const res = await fetch(
+      `/api/repair-standalone?filename=${encodeURIComponent(file.name)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || 'Failed to repair media file');
+    return data as StandaloneRepairResult;
+  },
+  standalonePreviewUrl: (token: string, download = false) =>
+    `/api/repair-standalone/${encodeURIComponent(token)}${download ? '?download=1' : ''}`,
   resetLab: () => requestJson<DriveInfo[]>('/api/lab/reset', { method: 'POST' }),
 
   listSessions: () => requestJson<ScanSession[]>('/api/sessions'),

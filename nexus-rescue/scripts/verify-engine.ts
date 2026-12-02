@@ -81,6 +81,14 @@ async function main() {
   console.log(`9. Exported ${rec.recoveredCount} files to ${rec.destinationDir}`);
   assert.strictEqual(rec.recoveredCount, 4);
 
+  // Test Pure-Node ZIP Builder (Zero archiver / archiver-utils dependency!)
+  const { createZipBuffer } = await import('../server/zipBuilder');
+  const zipBuf = createZipBuffer([
+    { name: 'test.txt', data: Buffer.from('NexusRescue Pro v2.0 Verified ZIP') },
+  ]);
+  assert.strictEqual(zipBuf.readUInt32LE(0), 0x04034b50, 'Valid PKZIP magic header 50 4B 03 04');
+  console.log(`10. Verified Pure-Node ZIP Builder (${zipBuf.length} bytes, 0 external deps)`);
+
   console.log('=== ALL NEXUSRESCUE FORENSIC ENGINE TESTS PASSED 100% ===');
 }
 

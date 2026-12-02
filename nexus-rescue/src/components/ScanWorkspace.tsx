@@ -160,6 +160,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   return (
     <main className="flex-1 flex flex-col min-w-0 bg-[#050811] overflow-hidden">
       {/* S.M.A.R.T. Dying Hardware Safety Banner */}
+      {session?.errorMessage && (
+        <div className="bg-amber-950/75 border-b border-amber-500/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
+          <span>{session.errorMessage.replace('ADMIN_RAW_ACCESS_REQUIRED: ', '')}</span>
+          {window.nexusDesktop?.relaunchAsAdmin && (
+            <button
+              onClick={() => window.nexusDesktop?.relaunchAsAdmin?.()}
+              className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shrink-0"
+            >
+              Relaunch as Administrator
+            </button>
+          )}
+        </div>
+      )}
       {drive?.smart.cloneRecommended && (
         <div className="bg-gradient-to-r from-rose-950/90 via-rose-900/60 to-amber-950/80 border-b border-rose-500/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">

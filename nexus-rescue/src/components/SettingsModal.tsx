@@ -261,10 +261,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="space-y-4">
               <div className="rounded-2xl bg-gradient-to-br from-cyan-950/50 via-slate-900 to-emerald-950/40 border border-cyan-500/30 p-4 space-y-2">
                 <div className="flex items-center gap-3">
-                  <img src="./logo.svg" alt="NexusRescue" className="w-11 h-11" />
+                  <img src="./app-icon.png" alt="NexusRescue" className="w-12 h-12 rounded-xl" />
                   <div>
                     <h3 className="text-base font-bold text-white">
-                      NexusRescue v1.0 — Flagship Edition
+                      NexusRescue Pro v2.0 — Flagship Edition
                     </h3>
                     <p className="text-xs text-cyan-300 font-medium">
                       Created by Muaaz Iqbal • MI Softwares (`muaaz-iqbal/mi-softwears`)

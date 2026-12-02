@@ -1,162 +1,42 @@
 #!/usr/bin/env python3
 """
-Generates high-DPI NexusRescue application icons:
-- build/icon.png (512x512 RGBA)
-- build/icon.ico (Multi-resolution 16, 32, 48, 64, 128, 256px Windows 10/11 ICO)
-- public/logo.svg (Vector brand emblem)
-Pure Python stdlib (struct + zlib + math) — zero external dependencies.
+Processes the 3D NexusRescue master artwork into:
+- build/icon.png (512x512 transparent squircle RGBA)
+- build/icon.ico (Multi-DPI 16, 32, 48, 64, 128, 256px Windows 10/11 .ICO)
+- build/installerSidebar.bmp (164x314 24-bit BMP for NSIS Setup Wizard)
+- build/installerHeader.bmp (150x57 24-bit BMP for NSIS Setup Header)
+- public/app-icon.png & public/favicon.png & docs/assets/app-icon.png
 """
-import math
+import io
 import os
 import struct
-import zlib
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(ROOT)
 BUILD_DIR = os.path.join(ROOT, "build")
 PUBLIC_DIR = os.path.join(ROOT, "public")
+DOCS_ASSETS = os.path.join(REPO_ROOT, "docs", "assets")
 
 
-def encode_png(width: int, height: int, rgba_bytes: bytes) -> bytes:
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return (
-            struct.pack(">I", len(data))
-            + tag
-            + data
-            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-        )
+def build_ico_from_pil(img_rgba: Image.Image, sizes: list[int]) -> bytes:
+    frames: dict[int, bytes] = {}
+    for s in sizes:
+        resized = img_rgba.resize((s, s), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        resized.save(buf, format="PNG", optimize=True)
+        frames[s] = buf.getvalue()
 
-    raw_rows = bytearray()
-    stride = width * 4
-    for y in range(height):
-        raw_rows.append(0)  # Filter type 0 (None)
-        raw_rows.extend(rgba_bytes[y * stride : (y + 1) * stride])
-
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    compressed = zlib.compress(bytes(raw_rows), level=9)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", compressed)
-        + chunk(b"IEND", b"")
-    )
-
-
-def clamp(v: float, lo: float = 0.0, hi: float = 255.0) -> int:
-    return int(max(lo, min(hi, round(v))))
-
-
-def render_icon(size: int) -> bytes:
-    buf = bytearray(size * size * 4)
-    half = (size - 1) / 2.0
-    scale = size / 512.0
-
-    for y in range(size):
-        ny = (y - half) / half  # -1..1
-        for x in range(size):
-            nx = (x - half) / half  # -1..1
-            idx = (y * size + x) * 4
-
-            # Rounded squircle mask
-            ax, ay = abs(nx), abs(ny)
-            corner_r = 0.44
-            dx = max(ax - (0.94 - corner_r), 0.0)
-            dy = max(ay - (0.94 - corner_r), 0.0)
-            dist_sq = math.hypot(dx, dy) - corner_r
-
-            if dist_sq > 0.015:
-                continue  # Transparent outside
-
-            alpha = 255.0
-            if dist_sq > -0.015:
-                alpha = 255.0 * (0.015 - dist_sq) / 0.030
-
-            # Deep obsidian-slate gradient background with cyan-emerald radial glow
-            r_dist = math.hypot(nx, ny)
-            bg_r = 8.0 + 10.0 * (1.0 - ny * 0.5)
-            bg_g = 14.0 + 24.0 * max(0.0, 1.0 - r_dist * 0.9)
-            bg_b = 28.0 + 42.0 * max(0.0, 1.0 - r_dist * 0.85)
-
-            # Subtle border rim on squircle
-            if -0.045 < dist_sq <= 0.0:
-                rim = 1.0 - abs(dist_sq + 0.022) / 0.025
-                rim = max(0.0, rim)
-                bg_r += 18.0 * rim
-                bg_g += 195.0 * rim
-                bg_b += 235.0 * rim
-
-            # Outer cyber platter ring
-            ring1 = abs(r_dist - 0.63)
-            ring_thick = max(0.028, 1.5 / size)
-            if ring1 < ring_thick:
-                t = 1.0 - ring1 / ring_thick
-                angle = math.atan2(ny, nx)
-                # Sweeping radar / sector arc accent
-                sweep = 0.55 + 0.45 * math.sin(angle * 2.0 + 0.8)
-                bg_r = bg_r * (1 - t) + (16 + 20 * sweep) * t
-                bg_g = bg_g * (1 - t) + (185 + 65 * sweep) * t
-                bg_b = bg_b * (1 - t) + (235 + 20 * sweep) * t
-
-            # Secondary magnetic sector dashed ring
-            ring2 = abs(r_dist - 0.46)
-            angle = math.atan2(ny, nx)
-            sector_dash = math.cos(angle * 12.0) > -0.15
-            if ring2 < max(0.018, 1.2 / size) and sector_dash:
-                t = 1.0 - ring2 / max(0.018, 1.2 / size)
-                bg_r = bg_r * (1 - t * 0.85) + 16 * t * 0.85
-                bg_g = bg_g * (1 - t * 0.85) + 235 * t * 0.85
-                bg_b = bg_b * (1 - t * 0.85) + 165 * t * 0.85
-
-            # Central rescue shield / upward recovery arrow + core spindle
-            # Upward chevron / recovery arrow inside platter
-            in_stem = abs(nx) < 0.075 and (-0.12 <= ny <= 0.28)
-            chevron_y = -0.24 + abs(nx) * 0.95
-            in_head = abs(nx) < 0.24 and (chevron_y <= ny <= chevron_y + 0.135)
-
-            if in_stem or in_head:
-                grad = max(0.0, min(1.0, (0.30 - ny) / 0.58))
-                ar = 20.0 * (1 - grad) + 56.0 * grad
-                ag = 215.0 * (1 - grad) + 250.0 * grad
-                ab = 165.0 * (1 - grad) + 255.0 * grad
-                bg_r, bg_g, bg_b = ar, ag, ab
-
-            # Glowing core pulse dot at bottom of arrow
-            dot_d = math.hypot(nx, ny - 0.34)
-            if dot_d < 0.065:
-                t = 1.0 - dot_d / 0.065
-                bg_r = bg_r * (1 - t) + 52 * t
-                bg_g = bg_g * (1 - t) + 245 * t
-                bg_b = bg_b * (1 - t) + 190 * t
-
-            buf[idx] = clamp(bg_r)
-            buf[idx + 1] = clamp(bg_g)
-            buf[idx + 2] = clamp(bg_b)
-            buf[idx + 3] = clamp(alpha)
-
-    return encode_png(size, size, bytes(buf))
-
-
-def build_ico(png_map: dict[int, bytes]) -> bytes:
-    sizes = sorted(png_map.keys())
     header = struct.pack("<HHH", 0, 1, len(sizes))
     entries = bytearray()
     payload = bytearray()
     offset = 6 + 16 * len(sizes)
 
-    for s in sizes:
-        data = png_map[s]
-        dim_byte = 0 if s >= 256 else s
+    for s in sorted(sizes):
+        data = frames[s]
+        dim = 0 if s >= 256 else s
         entries.extend(
-            struct.pack(
-                "<BBBBHHII",
-                dim_byte,  # width (0 means 256)
-                dim_byte,  # height (0 means 256)
-                0,         # palette colors
-                0,         # reserved
-                1,         # color planes
-                32,        # bits per pixel
-                len(data), # image byte size
-                offset,    # byte offset in ICO
-            )
+            struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(data), offset)
         )
         payload.extend(data)
         offset += len(data)
@@ -164,48 +44,96 @@ def build_ico(png_map: dict[int, bytes]) -> bytes:
     return header + bytes(entries) + bytes(payload)
 
 
-SVG_LOGO = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <defs>
-    <linearGradient id="bg" x1="40" y1="24" x2="472" y2="488" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0B1628"/>
-      <stop offset="100%" stop-color="#050913"/>
-    </linearGradient>
-    <linearGradient id="cyber" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#22D3EE"/>
-      <stop offset="55%" stop-color="#10B981"/>
-      <stop offset="100%" stop-color="#3B82F6"/>
-    </linearGradient>
-  </defs>
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)" stroke="url(#cyber)" stroke-width="10"/>
-  <circle cx="256" cy="256" r="164" stroke="url(#cyber)" stroke-width="14" stroke-opacity="0.9"/>
-  <circle cx="256" cy="256" r="118" stroke="#10B981" stroke-width="8" stroke-dasharray="24 16" stroke-opacity="0.75"/>
-  <path d="M256 142L184 214H230V316H282V214H328L256 142Z" fill="url(#cyber)"/>
-  <circle cx="256" cy="354" r="18" fill="#34D399"/>
-</svg>
-"""
+def create_squircle_icon(master_path: str) -> Image.Image:
+    src = Image.open(master_path).convert("RGBA")
+    # Find bounding box of non-black titanium squircle
+    gray = src.convert("L")
+    mask_bbox = gray.point(lambda p: 255 if p > 18 else 0).getbbox()
+    if mask_bbox:
+        # Slight padding inward by 2px so edge is 100% crisp titanium rim
+        x0, y0, x1, y1 = mask_bbox
+        side = max(x1 - x0, y1 - y0)
+        cx = (x0 + x1) // 2
+        cy = (y0 + y1) // 2
+        half = side // 2
+        src = src.crop((max(0, cx - half), max(0, cy - half), min(src.width, cx + half), min(src.height, cy + half)))
+
+    icon_512 = src.resize((512, 512), Image.Resampling.LANCZOS)
+
+    # Anti-aliased 4x supersampled rounded squircle alpha mask (radius ~22.5%)
+    ss = 2048
+    alpha = Image.new("L", (ss, ss), 0)
+    draw = ImageDraw.Draw(alpha)
+    pad = 20
+    radius = int(ss * 0.225)
+    draw.rounded_rectangle((pad, pad, ss - pad, ss - pad), radius=radius, fill=255)
+    alpha_512 = alpha.resize((512, 512), Image.Resampling.LANCZOS)
+
+    icon_512.putalpha(alpha_512)
+    return icon_512
+
+
+def create_nsis_bmps(icon_512: Image.Image) -> None:
+    # 1. NSIS Welcome/Finish Sidebar: 164 x 314 24-bit RGB BMP
+    sidebar = Image.new("RGB", (164, 314), (6, 11, 24))
+    sdraw = ImageDraw.Draw(sidebar)
+    for y in range(314):
+        t = y / 313.0
+        r = int(5 + 8 * (1 - t))
+        g = int(10 + 28 * (1 - abs(t - 0.38)))
+        b = int(22 + 46 * (1 - abs(t - 0.38)))
+        sdraw.line([(0, y), (164, y)], fill=(r, g, b))
+
+    # Subtle glowing cyber rings
+    sdraw.ellipse((12, 62, 152, 202), outline=(20, 140, 175), width=1)
+    sdraw.ellipse((24, 74, 140, 190), outline=(16, 185, 129), width=1)
+
+    badge = icon_512.resize((112, 112), Image.Resampling.LANCZOS)
+    sidebar.paste(badge, (26, 76), badge)
+
+    # Accent bar at bottom
+    sdraw.rectangle((26, 224, 138, 226), fill=(34, 211, 238))
+    sidebar.save(os.path.join(BUILD_DIR, "installerSidebar.bmp"), format="BMP")
+
+    # 2. NSIS Header Banner: 150 x 57 24-bit RGB BMP
+    header = Image.new("RGB", (150, 57), (7, 13, 27))
+    hdraw = ImageDraw.Draw(header)
+    for x in range(150):
+        t = x / 149.0
+        hdraw.line([(x, 0), (x, 57)], fill=(int(6 + 8 * t), int(12 + 22 * t), int(24 + 34 * t)))
+    hdraw.line([(0, 55), (150, 55)], fill=(16, 185, 129))
+    mini = icon_512.resize((42, 42), Image.Resampling.LANCZOS)
+    header.paste(mini, (98, 7), mini)
+    header.save(os.path.join(BUILD_DIR, "installerHeader.bmp"), format="BMP")
 
 
 def main() -> None:
     os.makedirs(BUILD_DIR, exist_ok=True)
     os.makedirs(PUBLIC_DIR, exist_ok=True)
+    os.makedirs(DOCS_ASSETS, exist_ok=True)
 
-    ico_sizes = [16, 32, 48, 64, 128, 256]
-    png_frames = {s: render_icon(s) for s in ico_sizes}
-    png_512 = render_icon(512)
+    master = os.path.join(BUILD_DIR, "raw_icon_master.png")
+    icon_512 = create_squircle_icon(master)
 
-    with open(os.path.join(BUILD_DIR, "icon.png"), "wb") as f:
-        f.write(png_512)
+    icon_512.save(os.path.join(BUILD_DIR, "icon.png"), format="PNG", optimize=True)
 
+    icon_256 = icon_512.resize((256, 256), Image.Resampling.LANCZOS)
+    icon_256.save(os.path.join(PUBLIC_DIR, "app-icon.png"), format="PNG", optimize=True)
+    icon_256.save(os.path.join(DOCS_ASSETS, "app-icon.png"), format="PNG", optimize=True)
+
+    icon_64 = icon_512.resize((64, 64), Image.Resampling.LANCZOS)
+    icon_64.save(os.path.join(PUBLIC_DIR, "favicon.png"), format="PNG", optimize=True)
+
+    ico_bytes = build_ico_from_pil(icon_512, [16, 24, 32, 48, 64, 128, 256])
     with open(os.path.join(BUILD_DIR, "icon.ico"), "wb") as f:
-        f.write(build_ico(png_frames))
+        f.write(ico_bytes)
 
-    with open(os.path.join(PUBLIC_DIR, "logo.svg"), "w", encoding="utf-8") as f:
-        f.write(SVG_LOGO)
+    create_nsis_bmps(icon_512)
 
-    with open(os.path.join(PUBLIC_DIR, "favicon.png"), "wb") as f:
-        f.write(png_frames[64])
+    if os.path.exists(master):
+        os.remove(master)
 
-    print("Generated build/icon.ico, build/icon.png, public/logo.svg, public/favicon.png")
+    print("Successfully built 3D Pro Icon (.ico + .png) & NSIS Installer Wizard BMPs!")
 
 
 if __name__ == "__main__":
