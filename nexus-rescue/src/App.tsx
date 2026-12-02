@@ -2,10 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AttachImageModal } from './components/AttachImageModal';
 import { DriveSidebar } from './components/DriveSidebar';
 import { FileInspector } from './components/FileInspector';
+import { ActiveAppView, NavRail } from './components/NavRail';
 import { RecoveryModal } from './components/RecoveryModal';
+import { RepairStudioView } from './components/RepairStudioView';
+import { SavedSessionsView } from './components/SavedSessionsView';
 import { ScanWorkspace } from './components/ScanWorkspace';
 import { SettingsModal } from './components/SettingsModal';
 import { SmartHealthModal } from './components/SmartHealthModal';
+import { SystemDashboardView } from './components/SystemDashboardView';
 import { TitleBar } from './components/TitleBar';
 import { nexusApi } from './lib/api';
 import {
@@ -32,6 +36,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export const App: React.FC = () => {
+  const [activeView, setActiveView] = useState<ActiveAppView>('dashboard');
   const [health, setHealth] = useState<EngineHealthInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
@@ -154,7 +159,6 @@ export const App: React.FC = () => {
     } else {
       setScanMode('deep');
     }
-    // Load latest session for that drive if one exists
     const existing = sessions.find((s) => s.driveId === driveId);
     if (existing) {
       setActiveSessionId(existing.id);
@@ -167,16 +171,18 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleStartScan = async () => {
-    if (!selectedDriveId) return;
+  const launchScanForDrive = async (driveId: string, mode: ScanMode) => {
     try {
+      setSelectedDriveId(driveId);
+      setScanMode(mode);
       setSelectedFileId(null);
       setCheckedIds(new Set());
-      const s = await nexusApi.startScan(selectedDriveId, scanMode);
+      setActiveView('scanner');
+      const s = await nexusApi.startScan(driveId, mode);
       setSessions((prev) => [s, ...prev.filter((x) => x.id !== s.id)]);
       setActiveSessionId(s.id);
       showToast(
-        `Started ${scanMode === 'deep' ? 'Deep Sector Raw Carving' : 'Quick Metadata/Trash'} scan in Read-Only mode`,
+        `Started ${mode === 'deep' ? 'Deep Sector Raw Carving' : 'Quick Metadata/Trash'} scan in Read-Only mode`,
         'info'
       );
     } catch (e) {
@@ -184,7 +190,11 @@ export const App: React.FC = () => {
     }
   };
 
-  // Auto-check newly discovered files during active scan for 1-click convenience
+  const handleStartScan = async () => {
+    if (!selectedDriveId) return;
+    await launchScanForDrive(selectedDriveId, scanMode);
+  };
+
   useEffect(() => {
     if (!activeSession) return;
     if (activeSession.status === 'completed' && checkedIds.size === 0 && activeSession.files.length > 0) {
@@ -206,6 +216,7 @@ export const App: React.FC = () => {
   const handleResumeScan = async (targetSession = activeSession) => {
     if (!targetSession) return;
     try {
+      setActiveView('scanner');
       setActiveSessionId(targetSession.id);
       setSelectedDriveId(targetSession.driveId);
       const resumed = await nexusApi.resumeScan(targetSession.id);
@@ -285,13 +296,8 @@ export const App: React.FC = () => {
     setDrives(updatedDrives);
     const match = updatedDrives.find((d) => d.sourcePath === clonedPath);
     if (match) {
-      setSelectedDriveId(match.id);
       setSmartModalOpen(false);
-      setScanMode('deep');
-      const s = await nexusApi.startScan(match.id, 'deep');
-      setSessions((prev) => [s, ...prev]);
-      setActiveSessionId(s.id);
-      showToast(`Scanning safe cloned image: ${match.name}`, 'ok');
+      await launchScanForDrive(match.id, 'deep');
     }
   };
 
@@ -300,9 +306,11 @@ export const App: React.FC = () => {
     return activeSession.files.filter((f) => checkedIds.has(f.id));
   }, [activeSession, checkedIds]);
 
+  const anyScanRunning = sessions.some((s) => s.status === 'scanning');
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#050811] text-slate-100 overflow-hidden">
-      {/* Top Application Chrome */}
+    <div className="h-screen w-screen flex flex-col bg-[#040711] text-slate-100 overflow-hidden">
+      {/* Top Desktop Application Chrome */}
       <TitleBar
         health={health}
         activeAccent={settings.accentTheme}
@@ -314,68 +322,114 @@ export const App: React.FC = () => {
         onOpenSettings={() => setSettingsModalOpen(true)}
       />
 
-      {/* Main 3-Column Desktop Dashboard */}
+      {/* Main Desktop Shell: Left App Rail + Active Studio View */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left: Connected USBs, Drives, Trash & Saved Sessions */}
-        <DriveSidebar
-          drives={drives}
-          selectedDriveId={selectedDriveId}
-          sessions={sessions}
-          activeSessionId={activeSessionId}
-          bilingualHints={settings.bilingualHints}
-          onSelectDrive={handleSelectDrive}
-          onRefreshDrives={refreshAll}
-          onSelectSession={(s) => {
-            setActiveSessionId(s.id);
-            setSelectedDriveId(s.driveId);
-            setSelectedFileId(s.files[0]?.id || null);
-            setCheckedIds(new Set(s.files.map((f) => f.id)));
-          }}
-          onResumeSession={(s) => void handleResumeScan(s)}
-          onDeleteSession={(id) => void handleDeleteSession(id)}
-          onOpenSmartModal={(dId) => {
-            setSmartModalDriveId(dId);
-            setSmartModalOpen(true);
-          }}
-        />
-
-        {/* Center: Live Scan Progress, Sector Map, Filters & File List */}
-        <ScanWorkspace
-          drive={selectedDrive}
-          session={activeSession}
-          scanMode={scanMode}
-          selectedFileId={selectedFileId}
-          checkedIds={checkedIds}
-          bilingualHints={settings.bilingualHints}
-          previewCacheBust={previewCacheBust}
-          onChangeScanMode={setScanMode}
-          onStartScan={() => void handleStartScan()}
-          onPauseScan={() => void handlePauseScan()}
-          onResumeScan={() => void handleResumeScan()}
-          onCancelScan={() => void handleCancelScan()}
-          onSelectFile={(f) => setSelectedFileId(f.id)}
-          onToggleCheck={handleToggleCheck}
-          onToggleCheckAll={handleToggleCheckAll}
-          onOpenRecoveryModal={() => setRecoveryModalOpen(true)}
+        <NavRail
+          activeView={activeView}
+          activeScanRunning={anyScanRunning}
+          savedSessionCount={sessions.length}
+          onChangeView={setActiveView}
           onOpenSmartClone={() => {
             setSmartModalDriveId(selectedDriveId);
             setSmartModalOpen(true);
           }}
+          onOpenSettings={() => setSettingsModalOpen(true)}
         />
 
-        {/* Right: Live Smart Preview, Hex Inspector & AI Header Repair */}
-        <FileInspector
-          sessionId={activeSession?.id || null}
-          file={selectedFile}
-          bilingualHints={settings.bilingualHints}
-          previewCacheBust={previewCacheBust}
-          onRepairFile={handleRepairFile}
-          isRepairing={isRepairing}
-        />
+        {activeView === 'dashboard' && (
+          <SystemDashboardView
+            drives={drives}
+            health={health}
+            bilingualHints={settings.bilingualHints}
+            onLaunchScan={(dId, m) => void launchScanForDrive(dId, m)}
+            onOpenSmartClone={(dId) => {
+              setSmartModalDriveId(dId);
+              setSmartModalOpen(true);
+            }}
+            onOpenAttachImage={() => setAttachModalOpen(true)}
+            onOpenRepairStudio={() => setActiveView('repair')}
+            onRefreshDrives={() => void refreshAll()}
+          />
+        )}
+
+        {activeView === 'scanner' && (
+          <div className="flex-1 flex min-w-0 overflow-hidden">
+            <DriveSidebar
+              drives={drives}
+              selectedDriveId={selectedDriveId}
+              sessions={sessions}
+              activeSessionId={activeSessionId}
+              bilingualHints={settings.bilingualHints}
+              onSelectDrive={handleSelectDrive}
+              onRefreshDrives={refreshAll}
+              onSelectSession={(s) => {
+                setActiveSessionId(s.id);
+                setSelectedDriveId(s.driveId);
+                setSelectedFileId(s.files[0]?.id || null);
+                setCheckedIds(new Set(s.files.map((f) => f.id)));
+              }}
+              onResumeSession={(s) => void handleResumeScan(s)}
+              onDeleteSession={(id) => void handleDeleteSession(id)}
+              onOpenSmartModal={(dId) => {
+                setSmartModalDriveId(dId);
+                setSmartModalOpen(true);
+              }}
+            />
+
+            <ScanWorkspace
+              drive={selectedDrive}
+              session={activeSession}
+              scanMode={scanMode}
+              selectedFileId={selectedFileId}
+              checkedIds={checkedIds}
+              bilingualHints={settings.bilingualHints}
+              previewCacheBust={previewCacheBust}
+              onChangeScanMode={setScanMode}
+              onStartScan={() => void handleStartScan()}
+              onPauseScan={() => void handlePauseScan()}
+              onResumeScan={() => void handleResumeScan()}
+              onCancelScan={() => void handleCancelScan()}
+              onSelectFile={(f) => setSelectedFileId(f.id)}
+              onToggleCheck={handleToggleCheck}
+              onToggleCheckAll={handleToggleCheckAll}
+              onOpenRecoveryModal={() => setRecoveryModalOpen(true)}
+              onOpenSmartClone={() => {
+                setSmartModalDriveId(selectedDriveId);
+                setSmartModalOpen(true);
+              }}
+            />
+
+            <FileInspector
+              sessionId={activeSession?.id || null}
+              file={selectedFile}
+              bilingualHints={settings.bilingualHints}
+              previewCacheBust={previewCacheBust}
+              onRepairFile={handleRepairFile}
+              isRepairing={isRepairing}
+            />
+          </div>
+        )}
+
+        {activeView === 'repair' && <RepairStudioView />}
+
+        {activeView === 'sessions' && (
+          <SavedSessionsView
+            sessions={sessions}
+            onOpenSession={(s) => {
+              setActiveSessionId(s.id);
+              setSelectedDriveId(s.driveId);
+              setSelectedFileId(s.files[0]?.id || null);
+              setCheckedIds(new Set(s.files.map((f) => f.id)));
+              setActiveView('scanner');
+            }}
+            onResumeSession={(s) => void handleResumeScan(s)}
+            onDeleteSession={(id) => void handleDeleteSession(id)}
+          />
+        )}
       </div>
 
       {/* Bottom Desktop Status Bar */}
-      <footer className="h-7 bg-[#070c18] border-t border-slate-800/80 px-3.5 flex items-center justify-between text-[11px] text-slate-400 shrink-0 select-none">
+      <footer className="h-7 bg-[#050914] border-t border-slate-800/80 px-3.5 flex items-center justify-between text-[11px] text-slate-400 shrink-0 select-none">
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
@@ -387,7 +441,7 @@ export const App: React.FC = () => {
           </span>
         </div>
         <div className="flex items-center gap-2 text-[10px]">
-          <span className="text-cyan-300 font-semibold">100% Free Unlimited Edition</span>
+          <span className="text-cyan-300 font-semibold">NexusRescue Pro v2.0 • 100% Free Forever</span>
           <span className="text-slate-600">•</span>
           <span className="text-slate-300">MI Softwares by Muaaz Iqbal</span>
         </div>
@@ -436,6 +490,7 @@ export const App: React.FC = () => {
         onAttached={(drv) => {
           setDrives((prev) => [...prev.filter((d) => d.id !== drv.id), drv]);
           setSelectedDriveId(drv.id);
+          setActiveView('scanner');
           showToast(`Mounted read-only image: ${drv.name}`, 'ok');
         }}
         onResetLab={async () => {

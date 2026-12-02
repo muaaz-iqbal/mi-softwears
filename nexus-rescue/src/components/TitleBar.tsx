@@ -40,9 +40,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     <header className="h-12 bg-[#070c18]/95 border-b border-slate-800/80 px-3 flex items-center justify-between select-none shrink-0 app-drag-region z-30">
       {/* Left Brand & Author Identity */}
       <div className="flex items-center gap-2.5">
-        <div className="relative flex items-center justify-center w-8 h-8 rounded-lg bg-slate-900 border border-cyan-500/40 shadow-[0_0_16px_rgba(34,211,238,0.2)]">
-          <img src="./logo.svg" alt="NexusRescue" className="w-6 h-6" />
-        </div>
+        <img
+          src="./app-icon.png"
+          alt="NexusRescue"
+          className="w-8 h-8 rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.28)]"
+        />
         <div className="flex items-center gap-2">
           <span
             className={`font-bold tracking-tight text-base bg-gradient-to-r ${accentGlow} bg-clip-text text-transparent`}
@@ -50,7 +52,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             NexusRescue
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-            v1.0 PRO • FREE
+            v2.0 PRO • FREE
           </span>
           <span className="hidden md:inline-flex items-center text-[11px] text-slate-400 border-l border-slate-800 pl-2.5">
             MI Softwares • <strong className="text-slate-200 ml-1 font-medium">Muaaz Iqbal</strong>

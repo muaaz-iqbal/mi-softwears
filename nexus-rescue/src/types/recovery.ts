@@ -157,6 +157,7 @@ export interface AppSettings {
 export interface EngineHealthInfo {
   ok: boolean;
   app: string;
+  version?: string;
   publisher: string;
   license: string;
   engine: {
@@ -165,9 +166,23 @@ export interface EngineHealthInfo {
     version: string;
     platform: string;
     arch: string;
+    hostname?: string;
+    isElevatedAdmin?: boolean;
     readOnlyKernelLock: boolean;
     supportedFileSystems: string[];
   };
+}
+
+export interface StandaloneRepairResult {
+  id: string;
+  fileName: string;
+  ext: string;
+  mime: string;
+  size: number;
+  savedPath: string;
+  actions: string[];
+  beforeHeaderHex: string;
+  afterHeaderHex: string;
 }
 
 export interface NexusDesktopBridge {
@@ -176,6 +191,7 @@ export interface NexusDesktopBridge {
   selectRecoveryFolder: () => Promise<string | null>;
   selectDiskImage: () => Promise<string | null>;
   revealInFolder: (targetPath: string) => Promise<boolean>;
+  relaunchAsAdmin?: () => Promise<boolean>;
   minimize: () => Promise<void>;
   toggleMaximize: () => Promise<boolean>;
   close: () => Promise<void>;
