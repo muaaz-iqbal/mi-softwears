@@ -1,0 +1,17 @@
+{
+  "name": "mi-softwears",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MI Softwares by Muaaz Iqbal — Free, High-Performance Public Software Suite (Featuring #1: NexusRescue Data Recovery)",
+  "author": "Muaaz Iqbal",
+  "license": "MIT",
+  "scripts": {
+    "setup": "npm --prefix nexus-rescue install && npm --prefix nexus-rescue run build:engine",
+    "dev": "npm --prefix nexus-rescue run dev",
+    "build": "npm --prefix nexus-rescue run build",
+    "electron:dev": "npm --prefix nexus-rescue run electron:dev",
+    "dist:win": "npm --prefix nexus-rescue run dist:win",
+    "dist:linux": "npm --prefix nexus-rescue run dist:linux",
+    "test:engine": "npm --prefix nexus-rescue run test:engine"
+  }
+}
